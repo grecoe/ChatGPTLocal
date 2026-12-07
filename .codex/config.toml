@@ -1,0 +1,14 @@
+# Project settings for Codex in this folder.
+# Codex loads this file only after you mark the project as trusted.
+# Settings here override ~/.codex/config.toml; command-line flags override both.
+# Folder instructions live in ../AGENTS.md, not in this folder.
+
+# Ask before running commands that need more access than the sandbox allows.
+approval_policy = "on-request"
+
+# Allow reading anywhere and writing only inside this workspace.
+sandbox_mode = "workspace-write"
+
+# Optional settings. Uncomment and adjust as needed.
+# model = "<model name shown in the Codex model picker>"
+# model_reasoning_effort = "medium"

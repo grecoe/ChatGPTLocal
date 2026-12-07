@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "description": "Allow-list of values the billing-to-invoice skill may extract and place on an invoice. build_invoice.py rejects any key not listed here. Edit this file to add, remove, or relabel fields.",
+  "fields": [
+    { "key": "address_line1", "label": "Address line 1", "type": "string", "required": true, "group": "client_address" },
+    { "key": "address_line2", "label": "Address line 2", "type": "string", "required": false, "group": "client_address" },
+    { "key": "city", "label": "City", "type": "string", "required": true, "group": "client_address" },
+    { "key": "region", "label": "State / region", "type": "string", "required": false, "group": "client_address" },
+    { "key": "postal_code", "label": "Postal code", "type": "string", "required": false, "group": "client_address" },
+    { "key": "country", "label": "Country", "type": "string", "required": false, "group": "client_address" },
+    { "key": "service_date", "label": "Date", "type": "date", "required": true, "group": "service" },
+    { "key": "start_time", "label": "Start time", "type": "time", "required": false, "group": "service" },
+    { "key": "end_time", "label": "End time", "type": "time", "required": false, "group": "service" },
+    { "key": "duration_minutes", "label": "Duration", "type": "minutes", "required": false, "group": "service" }
+  ],
+  "rules": {
+    "duration": "Provide duration_minutes, or both start_time and end_time so the duration can be calculated.",
+    "never_extract": [
+      "Client name (person or organization)",
+      "Contact or attention names, including 'Attn:' and 'c/o' lines",
+      "Any value that is not listed in fields"
+    ]
+  }
+}

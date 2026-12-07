@@ -1,0 +1,188 @@
+# ChatGPT Local Workspace
+
+This folder is a working area for the ChatGPT desktop app and Codex. It includes
+persistent folder instructions, project settings for Codex, and one reusable skill,
+`billing-to-invoice`. That skill reads a billing document and produces a DOCX
+invoice **without ever copying the client's name**.
+
+The setup is intentionally generic. The invoice fields live in one file so you can
+refine them once the real values are known.
+
+## What's here
+
+```text
+ChatGPTLocal/
+├── AGENTS.md                         # Persistent instructions for this folder
+├── .codex/
+│   └── config.toml                   # Codex project settings (approvals, sandbox)
+├── .agents/
+│   └── skills/
+│       └── billing-to-invoice/       # Reusable workflow
+│           ├── SKILL.md              # Steps the agent follows
+│           ├── agents/openai.yaml    # Display name, description, and invocation policy
+│           ├── references/fields.json  # Allow-list of fields that may be extracted
+│           └── scripts/
+│               ├── extract_text.py   # PDF/DOCX → plain text
+│               └── build_invoice.py  # Validated values → DOCX invoice
+├── input/                            # Put billing documents here (contents git-ignored)
+├── output/                           # Generated invoices (contents git-ignored)
+└── requirements.txt                  # pymupdf, python-docx
+```
+
+| Item | What it does |
+| --- | --- |
+| `AGENTS.md` | Read automatically at the start of every Codex session in this folder. It sets the privacy rules, the folder layout, and working agreements such as "ask before installing packages" and "never modify files in `input/`". |
+| `.codex/config.toml` | Project settings for Codex: ask before stepping outside the sandbox, and write only inside this workspace. **Codex loads it only after you trust the project.** Instructions belong in `AGENTS.md`; Codex doesn't read instruction files from `.codex/`. |
+| `billing-to-invoice` skill | The reusable workflow: extract values, check them, confirm them with you, then generate the invoice. |
+| `fields.json` | The single list of fields that are allowed. The invoice script rejects any other key, including `client_name`, so the rule doesn't depend on the model remembering it. |
+
+## One-time setup
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
+
+PDF reading uses PyMuPDF; DOCX reading and writing use python-docx. Scanned PDFs
+with no text layer need OCR first; the extract script tells you when that happens.
+
+## Using the skill
+
+1. Copy a billing document (`.pdf` or `.docx`) into `input/`.
+2. Open this folder as the **primary** folder of a project in the ChatGPT app,
+   and choose Codex in the composer.
+3. Ask for it in any of these ways:
+   - **ChatGPT app:** type `@`, pick **Billing to invoice**, and name the file.
+   - **Codex CLI or IDE:** type `$billing-to-invoice`, or run `/skills` and pick it.
+   - **Plain request:** "Create an invoice from `input/march-bill.pdf`." Codex
+     can pick the skill on its own because the request matches its description.
+4. The agent shows you the extracted address, date, time, and duration. Confirm
+   them or correct them.
+5. The invoice is saved as `output/invoice-<number>.docx`.
+
+You can also run the scripts yourself:
+
+```powershell
+python .agents/skills/billing-to-invoice/scripts/extract_text.py input/bill.pdf
+python .agents/skills/billing-to-invoice/scripts/build_invoice.py output/bill.values.json --validate-only
+python .agents/skills/billing-to-invoice/scripts/build_invoice.py output/bill.values.json --invoice-number INV-001
+```
+
+An example values file:
+
+```json
+{
+  "address_line1": "123 Main Street",
+  "city": "Seattle",
+  "region": "WA",
+  "postal_code": "98101",
+  "service_date": "2026-03-03",
+  "start_time": "09:15",
+  "end_time": "11:45"
+}
+```
+
+Duration is calculated from the start and end times when the document doesn't
+state it. If the document states a duration that disagrees with the times, the
+script stops and asks you which is right.
+
+## How the client name stays out
+
+- **Allow-list, not block-list.** Only the keys in `fields.json` can reach the
+  invoice. Anything else is rejected with an error.
+- **Instructions in two places.** `AGENTS.md` and `SKILL.md` both tell the agent
+  never to extract or repeat names, including "Attn:" and "c/o" lines.
+- **No raw text in chat.** The agent summarizes only the allowed values.
+- **Local data stays local.** `input/` and `output/` are git-ignored.
+
+One limit to keep in mind: the model reads the full document text in order to find
+the address and dates, so it does *see* the name. The safeguards control what is
+written out, not what is read.
+
+## Refining the invoice later
+
+- **Add, remove, or relabel a field:** edit `references/fields.json`.
+- **Show a new field on the invoice:** add it to `build_docx()` in `build_invoice.py`.
+- **Add a logo, payment terms, or line items:** extend `build_docx()`. To keep a
+  branded layout, load a `.docx` template from an `assets/` folder in the skill
+  instead of starting from a blank document.
+
+## Why skills instead of slash commands
+
+You asked for reusable slash-command workflows. Codex used to support custom
+prompts (Markdown files in `~/.codex/prompts/`, run as `/prompts:name`). That
+feature is **deprecated**. Custom prompts were also global only, so a repository
+couldn't share them. Skills replace them:
+
+- A skill can live in the repository, so it travels with the project.
+- A skill can bundle scripts and reference files, not just a prompt.
+- You still run a skill on demand (`@` in the app, `$name` or `/skills` in Codex).
+  Codex can also choose a skill on its own when your request matches its description.
+
+---
+
+## How reusable skills work in the ChatGPT app
+
+**What a skill is.** A skill is a folder with a `SKILL.md` file. The file starts
+with a `name` and a `description`, followed by instructions. A skill can also
+include `scripts/`, `references/`, `assets/`, and an optional
+`agents/openai.yaml` for display details and invocation policy. Skills follow the
+open [Agent Skills](https://agentskills.io) format, so the same folder works in
+the ChatGPT desktop app, the Codex CLI, and the IDE extension.
+
+**How they load.** Codex starts with only each skill's name and description. It
+reads the full `SKILL.md`, and any scripts or references, only when it uses
+that skill. Many skills can be installed without filling up the context, but the
+description has to say clearly *when* to use the skill.
+
+**How they run.**
+
+- **Explicitly:** type `@` in the ChatGPT app, or `$skill-name` or `/skills` in
+  Codex, and pick the skill.
+- **Implicitly:** Codex picks a skill when your request matches its description.
+  To require explicit selection, set `policy.allow_implicit_invocation: false` in
+  `agents/openai.yaml`.
+- The app's **Skills** view lists the skills available across your projects.
+
+**Where Codex looks.** For a project, the app reads `AGENTS.md`, skills, and
+`.codex/config.toml` from the **primary** folder only. Other attached folders
+are available to work in, but their skills and instructions aren't loaded.
+Codex picks up skill changes automatically. If a change doesn't show up, restart
+the app.
+
+### Is there a global location?
+
+Yes. Each kind of setting has a global home that applies in every folder:
+
+| What | Global location (this computer) | Repository location | Notes |
+| --- | --- | --- | --- |
+| Skills | `~/.agents/skills/` → `C:\Users\grecoe\.agents\skills\` | `.agents/skills/` | The global folder already exists and contains `microsoft-foundry`. |
+| Instructions | `~/.codex/AGENTS.md` (or `AGENTS.override.md`) | `AGENTS.md` at the root or in subfolders | Global instructions come first; files closer to your working folder come later and take priority. The combined limit is 32 KiB by default. |
+| Settings | `~/.codex/config.toml` | `.codex/config.toml` | Project settings override global settings and load only for trusted projects. |
+
+Codex looks for skills in `.agents/skills` in every folder from your working
+folder up to the repository root, then in your user folder, then in
+admin-managed folders, then in the skills built into Codex (such as
+`skill-creator` and `skill-installer`). `CODEX_HOME` changes where `~/.codex`
+points.
+
+**Which location to use:**
+
+- **Only this project needs it:** keep it in `.agents/skills/` here, as with
+  `billing-to-invoice`.
+- **You want it in every folder:** copy or move the skill folder into
+  `C:\Users\grecoe\.agents\skills\`.
+- **You want to share it, or use it in ChatGPT Chat and Work on the web or phone:**
+  package it as a **plugin**. Standalone skills work in the desktop app, CLI, and
+  IDE. Skills inside a plugin are also available in ChatGPT Chat and Work on the
+  web, desktop, and mobile.
+
+To turn off a skill without deleting it, add a `[[skills.config]]` entry in
+`~/.codex/config.toml`.
+
+Sources: OpenAI documentation on [AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md),
+[skills](https://learn.chatgpt.com/docs/build-skills),
+[configuration](https://learn.chatgpt.com/docs/config-file/config-basic), and
+[custom prompts (deprecated)](https://learn.chatgpt.com/docs/custom-prompts).
+Check these pages when you upgrade, because the app is changing quickly.

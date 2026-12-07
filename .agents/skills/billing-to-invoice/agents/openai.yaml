@@ -1,0 +1,8 @@
+interface:
+  display_name: "Billing to invoice"
+  short_description: "Create a DOCX invoice from a billing PDF or DOCX, with no client name"
+  default_prompt: "Use $billing-to-invoice to create an invoice from the billing document in input/."
+
+policy:
+  # Set to false if this skill should run only when you pick it explicitly.
+  allow_implicit_invocation: true
