@@ -130,6 +130,21 @@ Only a verified save marks a job processed. Invoice files are never overwritten;
 conflicts remain pending for review. A read-only run still updates the tracker
 but creates no invoices. Neither workflow sends invoices or modifies Google.
 
+For a routine successful calendar invoice run, the expected agent response
+identifies the local file and remaining work, for example:
+
+```text
+Created: Invoices\BU_EXAMPLE-001_12082026.docx
+Remaining valid pending jobs: 0
+```
+
+Actual paths come from the helper. Recovered files are labeled `Recovered:`;
+multiple invoices include the total count and every created/recovered path.
+Zero invoices are reported explicitly. Errors, validation warnings, and
+transition notifications are always included when present. Routine success
+responses omit delivery-status disclaimers; read details are included for
+read-only runs or when requested.
+
 The initial port copies exports, the tracker, and existing invoices together,
 leaving the original Calendar workspace unchanged. The two workspaces are
 independent after the copy: use one for future billing, not both, or their

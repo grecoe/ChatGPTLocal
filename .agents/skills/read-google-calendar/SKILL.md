@@ -131,15 +131,33 @@ change IDs, clear completion flags, or invent suffixes to bypass a conflict.
 
 ## Report the result
 
-State the selected file, calendar, time zone, interval, and tracker path.
-Summarize only the requested results; never paste raw event descriptions,
-unrelated personal details, or the complete event JSON into the conversation.
-Distinguish discovery count, successful detail-check count, stored-record count,
-and pending-job count. Checks and pending jobs can be outside the date range.
-Use `pending_jobs`, not `events`, as the remaining work queue. Report invoice_count,
-each invoices entry's path and created/recovered status, and every invoice_errors
-entry. A pending job is not proof of a successful invoice. Do not report no
-work merely because no new events were discovered.
+For invoice runs, lead with the actual local invoice files and the remaining
+valid pending-job count. A routine successful single-invoice response is:
+
+```text
+Created: Invoices\BU_EXAMPLE-001_12082026.docx
+Remaining valid pending jobs: 0
+```
+
+Use the actual `invoices` paths and statuses, never the example filename.
+Label a recovered file `Recovered:`, not `Created:`. For multiple invoices,
+give `invoice_count` and list every path with its created/recovered status.
+If none were finalized, say `Created: 0 invoices` and give `pending_job_count`.
+Use `pending_jobs`, not `events`, as the remaining work queue; a pending job
+is not proof of a successful invoice.
+
+Keep routine successful invoice responses to those results. Do not append
+"No invoice was sent" or other delivery-status disclaimers unless the user
+asks about delivery. Do not add routine "no errors" or "no notifications" lines,
+raw event descriptions, or the complete event JSON.
+
+For read-only runs, or when the user requests read details, state the selected
+file, calendar, time zone, interval, and tracker path. Distinguish discovery
+count, successful detail-check count, stored-record count, and pending-job
+count when reporting them. Checks and pending jobs can be outside the date
+range. Do not report no work merely because no new events were discovered.
+Always report every `invoice_errors` entry and the notifications and partial
+results described below, even when some invoices were created.
 
 Report all transition notifications: `became_billable` identifies a previously
 unmarked event, and `job_ready` identifies a corrected job now eligible for

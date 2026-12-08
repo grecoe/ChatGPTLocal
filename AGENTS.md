@@ -86,6 +86,10 @@ The contents of `input/` and `output/` are git-ignored because they contain clie
   rename jobs, or reset completion fields to bypass a conflict.
 - Report errors and partial results, all transition notifications, invoice paths,
   and remaining pending counts. Do not paste raw event descriptions into chat.
+- For invoice results, lead with each created/recovered file path in `Invoices`
+  and the remaining valid pending-job count. Keep routine success responses to
+  those results; omit delivery-status disclaimers unless asked about delivery.
+  Always surface errors, validation warnings, and transition notifications.
 - Neither workflow sends invoices, changes Google events, or schedules work.
 - Work directly on `main`; commit and push completed changes to `origin/main`.
   Never force-push or rewrite published history. Do not create a remote without
