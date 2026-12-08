@@ -66,3 +66,9 @@ output/*
 __pycache__/
 *.py[cod]
 .venv/
+
+# Calendar exports, tracking history, and generated invoices stay local
+Data/
+*.ics
+CalendarData/
+Invoices/

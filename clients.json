@@ -1,0 +1,18 @@
+[
+    {
+        "JobCode": "BU",
+        "JobName": "Boston University",
+        "RemoteRate": 75.00,
+        "OnSiteRate": 80.00,
+        "MileageAllowance": 0.70,
+        "Template": "Templates\\BUTemplate.docx"
+    },
+    {
+        "JobCode": "MCDHH",
+        "JobName": "Mass Commission DHH",
+        "RemoteRate": 85.00,
+        "OnSiteRate": 90.00,
+        "MileageAllowance": 0.70,
+        "Template": "Templates\\MCTemplate.docx"
+    }
+]

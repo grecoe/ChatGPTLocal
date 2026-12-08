@@ -1,9 +1,14 @@
 # ChatGPT Local Workspace
 
 This folder is a working area for the ChatGPT desktop app and Codex. It includes
-persistent folder instructions, project settings for Codex, and one reusable skill,
+persistent folder instructions, project settings for Codex, and a document skill,
 `billing-to-invoice`. That skill reads a billing document and produces a DOCX
-invoice **without ever copying the client's name**.
+invoice with the client's name omitted by the agent and checked during user
+confirmation.
+
+It also includes a separate `read-google-calendar` skill for local ICS exports
+and batch DOCX invoice generation. The original document-billing workflow is
+unchanged; its no-client-name and confirmation requirements still apply.
 
 The setup is intentionally generic. The invoice fields live in one file so you can
 refine them once the real values are known.
@@ -17,16 +22,27 @@ ChatGPTLocal/
 │   └── config.toml                   # Codex project settings (approvals, sandbox)
 ├── .agents/
 │   └── skills/
-│       └── billing-to-invoice/       # Reusable workflow
-│           ├── SKILL.md              # Steps the agent follows
-│           ├── agents/openai.yaml    # Display name, description, and invocation policy
-│           ├── references/fields.json  # Allow-list of fields that may be extracted
-│           └── scripts/
-│               ├── extract_text.py   # PDF/DOCX → plain text
-│               └── build_invoice.py  # Validated values → DOCX invoice
+│       ├── billing-to-invoice/       # Existing document workflow
+│       │   ├── SKILL.md              # Steps the agent follows
+│       │   ├── agents/openai.yaml    # Display details and invocation policy
+│       │   ├── references/fields.json  # Allow-list of extracted fields
+│       │   └── scripts/
+│       │       ├── extract_text.py   # PDF/DOCX → plain text
+│       │       └── build_invoice.py  # Validated values → DOCX invoice
+│       └── read-google-calendar/     # Calendar workflow
+│           ├── SKILL.md
+│           └── agents/openai.yaml
+├── Scripts/                          # Local calendar and invoice engine
+├── tests/                            # Synthetic calendar/invoice tests
+├── Templates/                        # Calendar invoice templates
+├── clients.json                      # Calendar client/rate/template configuration
+├── Data/                             # Private ICS exports (git-ignored)
+├── CalendarData/                     # Private processing history (git-ignored)
+├── Invoices/                         # Private calendar invoices (git-ignored)
 ├── input/                            # Put billing documents here (contents git-ignored)
 ├── output/                           # Generated invoices (contents git-ignored)
-└── requirements.txt                  # pymupdf, python-docx
+├── pyproject.toml                    # Document and calendar dependencies
+└── uv.lock                           # Exact resolved dependency versions
 ```
 
 | Item | What it does |
@@ -34,20 +50,100 @@ ChatGPTLocal/
 | `AGENTS.md` | Read automatically at the start of every Codex session in this folder. It sets the privacy rules, the folder layout, and working agreements such as "ask before installing packages" and "never modify files in `input/`". |
 | `.codex/config.toml` | Project settings for Codex: ask before stepping outside the sandbox, and write only inside this workspace. **Codex loads it only after you trust the project.** Instructions belong in `AGENTS.md`; Codex doesn't read instruction files from `.codex/`. |
 | `billing-to-invoice` skill | The reusable workflow: extract values, check them, confirm them with you, then generate the invoice. |
-| `fields.json` | The single list of fields that are allowed. The invoice script rejects any other key, including `client_name`, so the rule doesn't depend on the model remembering it. |
+| `fields.json` | The single list of fields that are allowed. The invoice script rejects any other key, including `client_name`. Names embedded in allowed address strings still require agent and user review. |
+| `read-google-calendar` skill | Reads local ICS exports and creates tracked calendar invoice batches. It uses configured client names; the document skill remains name-free. |
 
 ## One-time setup
 
+Use Python 3.11 or later and [uv](https://docs.astral.sh/uv/getting-started/installation/),
+the same dependency manager as the Calendar repository. Ask before installing
+packages. Each repository maintains its own `pyproject.toml`, `uv.lock`, and `.venv`;
+do not copy or share virtual environments. `requirements.txt` is no longer used.
+
+Install uv on Windows with `winget install --id=astral-sh.uv -e`, or use the
+official installation instructions linked above. On macOS, `brew install uv`
+is an option if Homebrew is already installed. No PowerShell is needed on macOS.
+
+From the repository root, on either operating system:
+
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+uv sync --locked
 ```
 
 PDF reading uses PyMuPDF; DOCX reading and writing use python-docx. Scanned PDFs
 with no text layer need OCR first; the extract script tells you when that happens.
+Calendar parsing uses `icalendar`, `recurring-ical-events`, and `tzdata`.
+`uv sync --locked` creates this repository's `.venv` using its own lockfile.
+Run helpers with `uv run python`; no environment activation is needed, and
+packages are not installed globally. Use `uv add` and `uv lock` when changing
+dependencies, and commit this repository's manifest and lockfile together.
 
-## Using the skill
+This repository currently uses the user-approved public Tsinghua PyPI mirror
+configured in `pyproject.toml`, because the standard PyPI download host failed
+TLS connections during setup. Certificate verification remains enabled.
+Calendar keeps its own package-source configuration and lockfile. To return to
+standard PyPI after access is restored, remove the mirror index configuration
+and regenerate this repository's lockfile with `uv lock` before syncing.
+
+## Calendar reads and batch invoices with Codex
+
+Open `ChatGPTLocal` as the primary project folder and invoke
+`$read-google-calendar` in Codex, or select **Read calendar and create invoices**
+in the app's skill picker. For example:
+
+```text
+$read-google-calendar Read my calendar from 2026-12-01 through 2026-12-08 and create invoices for all valid pending jobs.
+```
+
+The skill uses the same local Python engine as the Calendar workspace, with no
+Copilot dependency. It creates invoices unless you explicitly request read-only
+operation. The direct CLI creates invoices only with `--create-invoices`:
+
+```powershell
+uv run python -m Scripts.calendar_reader read --start 2026-12-01 --end 2026-12-08
+uv run python -m Scripts.calendar_reader read --start 2026-12-01 --end 2026-12-08 --create-invoices
+uv run python -m Scripts.calendar_reader read --ics-file "Data\calendar.ics" --start 2026-12-01 --create-invoices
+```
+
+Run from the repository root. On macOS, use the same `uv run python` prefix and
+native paths such as `Data/calendar.ics`. An end date includes the whole day in the selected calendar
+time zone. Without an end date, the read stops at the current instant.
+
+`Data/` holds private exports. If it contains more than one ICS file, select one
+explicitly. Google edits require a fresh manual export; this is not a live
+connection. `CalendarData/events.json` preserves event identities and processing
+history, and `Invoices/` holds generated DOCX files. All three directories and
+ICS files are Git-ignored. Templates are in `Templates/`, and `clients.json`
+configures JobCode, client name, rates, mileage allowance, and template path.
+Replace the fictional sender details in the templates before using invoices.
+
+Unlike document-based invoices, calendar invoices may include configured client
+names and be generated as a requested batch without per-job confirmation.
+Calendar job descriptions must provide JobId, JobCode, JobType, Hours, Location,
+and Description; onsite jobs also require Mileage. The title must contain
+`Billable:`. Location and Description support multiple lines. Hours are explicit,
+not inferred from event duration. See
+[the calendar skill](.agents/skills/read-google-calendar/SKILL.md) for all rules.
+
+Generation attempts every valid pending job, even outside the discovery dates.
+Only a verified save marks a job processed. Invoice files are never overwritten;
+conflicts remain pending for review. A read-only run still updates the tracker
+but creates no invoices. Neither workflow sends invoices or modifies Google.
+
+The initial port copies exports, the tracker, and existing invoices together,
+leaving the original Calendar workspace unchanged. The two workspaces are
+independent after the copy: use one for future billing, not both, or their
+processing histories will diverge and duplicate invoices can result.
+
+Offline development checks (synthetic data only):
+
+```powershell
+uv run python -m unittest discover -s tests -v
+uv run python -m Scripts.calendar_reader --help
+uv run python -m Scripts.calendar_reader read --help
+```
+
+## Using the document-billing skill
 
 1. Copy a billing document (`.pdf` or `.docx`) into `input/`.
 2. Open this folder as the **primary** folder of a project in the ChatGPT app,
@@ -64,9 +160,9 @@ with no text layer need OCR first; the extract script tells you when that happen
 You can also run the scripts yourself:
 
 ```powershell
-python .agents/skills/billing-to-invoice/scripts/extract_text.py input/bill.pdf
-python .agents/skills/billing-to-invoice/scripts/build_invoice.py output/bill.values.json --validate-only
-python .agents/skills/billing-to-invoice/scripts/build_invoice.py output/bill.values.json --invoice-number INV-001
+uv run python .agents\skills\billing-to-invoice\scripts\extract_text.py input\bill.pdf
+uv run python .agents\skills\billing-to-invoice\scripts\build_invoice.py output\bill.values.json --validate-only
+uv run python .agents\skills\billing-to-invoice\scripts\build_invoice.py output\bill.values.json --invoice-number INV-001
 ```
 
 An example values file:
@@ -87,7 +183,7 @@ Duration is calculated from the start and end times when the document doesn't
 state it. If the document states a duration that disagrees with the times, the
 script stops and asks you which is right.
 
-## How the client name stays out
+## How the client name stays out of document-based invoices
 
 - **Allow-list, not block-list.** Only the keys in `fields.json` can reach the
   invoice. Anything else is rejected with an error.
@@ -96,9 +192,12 @@ script stops and asks you which is right.
 - **No raw text in chat.** The agent summarizes only the allowed values.
 - **Local data stays local.** `input/` and `output/` are git-ignored.
 
-One limit to keep in mind: the model reads the full document text in order to find
-the address and dates, so it does *see* the name. The safeguards control what is
-written out, not what is read.
+The model reads the full document text to find the address and dates, so it does
+*see* the name. The script enforces allowed field names and types, not the
+meaning of address strings: a name or "Attn:"/"c/o" line placed inside an allowed
+address field is not automatically rejected. Name exclusion therefore depends
+on the agent following the skill and the user checking the proposed values
+before generation; it is not a guaranteed automatic redaction system.
 
 ## Refining the invoice later
 

@@ -23,12 +23,13 @@ Client Address, Date, Time and Duration. **It never contains the client's name.*
    `input/` and ask which file to use. Supported types are `.pdf` and `.docx`.
 2. **Read the text.** From the repository root, run:
 
-   ```bash
-   python .agents/skills/billing-to-invoice/scripts/extract_text.py "input/<file>"
+   ```powershell
+   uv run python .agents\skills\billing-to-invoice\scripts\extract_text.py "input\<file>"
    ```
 
    Exit code 3 means a package is missing. Ask the user before running
-   `pip install -r requirements.txt`. Exit code 4 means a scanned PDF with no
+   `uv sync --locked`. Also ask before `uv run` if the workspace's dependencies
+   have not been restored, since it can install them. Exit code 4 means a scanned PDF with no
    text; tell the user, because it needs OCR first.
 3. **Pick out the values.** Read `references/fields.json` and fill in only those keys:
    - Dates use `YYYY-MM-DD`. Times use 24-hour `HH:MM`.
@@ -37,8 +38,8 @@ Client Address, Date, Time and Duration. **It never contains the client's name.*
    - Leave out any value you can't find. Don't guess.
 4. **Write the values** to `output/<document-name>.values.json`, then validate them:
 
-   ```bash
-   python .agents/skills/billing-to-invoice/scripts/build_invoice.py output/<document-name>.values.json --validate-only
+   ```powershell
+   uv run python .agents\skills\billing-to-invoice\scripts\build_invoice.py output\<document-name>.values.json --validate-only
    ```
 
    Fix any error the script reports. If it rejects a key, remove that key; don't rename it.
@@ -46,11 +47,16 @@ Client Address, Date, Time and Duration. **It never contains the client's name.*
    they're correct, and whether they want a specific invoice number.
 6. **Generate the invoice** after the user confirms:
 
-   ```bash
-   python .agents/skills/billing-to-invoice/scripts/build_invoice.py output/<document-name>.values.json [--invoice-number INV-001]
+   ```powershell
+   uv run python .agents\skills\billing-to-invoice\scripts\build_invoice.py output\<document-name>.values.json [--invoice-number INV-001]
    ```
 
    The script won't overwrite an existing invoice. Pass `--force` only if the
    user asks you to replace it.
 7. **Report back** with the invoice path and the values used. Never modify
    or move the original billing document.
+
+Use the repository's own `pyproject.toml`, `uv.lock`, and `.venv`.
+On macOS, use native paths such as `input/bill.pdf` and
+`.agents/skills/billing-to-invoice/scripts/extract_text.py`; the `uv run python`
+prefix is the same. Never copy a virtual environment from another repository.

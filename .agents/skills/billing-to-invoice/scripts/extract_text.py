@@ -1,6 +1,6 @@
 """Print the plain text of a PDF or DOCX billing document to stdout.
 
-Usage: python extract_text.py <path-to-document>
+Usage: uv run python extract_text.py <path-to-document>
 
 The text stays on this computer. It may contain the client name, so the
 caller must not repeat it; only allow-listed values go into the invoice.
@@ -48,7 +48,7 @@ def main() -> int:
     try:
         text = pdf_text(path) if suffix == ".pdf" else docx_text(path)
     except ImportError as exc:
-        print(f"error: missing Python package ({exc.name}). Run: pip install -r requirements.txt", file=sys.stderr)
+        print(f"error: missing Python package ({exc.name}). From the repository root, run: uv sync --locked", file=sys.stderr)
         return 3
 
     if not text.strip():

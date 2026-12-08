@@ -1,8 +1,8 @@
 """Validate extracted billing values and build a DOCX invoice.
 
 Usage:
-  python build_invoice.py <values.json> --validate-only
-  python build_invoice.py <values.json> [--invoice-number INV-001] [--out-dir output] [--force]
+  uv run python build_invoice.py <values.json> --validate-only
+  uv run python build_invoice.py <values.json> [--invoice-number INV-001] [--out-dir output] [--force]
 
 Only keys listed in ../references/fields.json are accepted. Anything else,
 such as a client name, is rejected so it cannot reach the invoice.
@@ -154,7 +154,7 @@ def main() -> int:
     try:
         build_docx(values, invoice_number, out_path)
     except ImportError as exc:
-        print(f"error: missing Python package ({exc.name}). Run: pip install -r requirements.txt", file=sys.stderr)
+        print(f"error: missing Python package ({exc.name}). From the repository root, run: uv sync --locked", file=sys.stderr)
         return 3
     print(out_path)
     return 0
