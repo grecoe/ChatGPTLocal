@@ -51,7 +51,7 @@ ChatGPTLocal/
 | `.codex/config.toml` | Project settings for Codex: ask before stepping outside the sandbox, and write only inside this workspace. **Codex loads it only after you trust the project.** Instructions belong in `AGENTS.md`; Codex doesn't read instruction files from `.codex/`. |
 | `billing-to-invoice` skill | The reusable workflow: extract values, check them, confirm them with you, then generate the invoice. |
 | `fields.json` | The single list of fields that are allowed. The invoice script rejects any other key, including `client_name`. Names embedded in allowed address strings still require agent and user review. |
-| `read-google-calendar` skill | Reads local ICS exports and creates tracked calendar invoice batches. It uses configured client names; the document skill remains name-free. |
+| `read-google-calendar` skill | Reads local ICS exports and creates tracked calendar invoice batches. It uses configured client names or explicit General-job customer fields; the document skill remains name-free. |
 
 ## One-time setup
 
@@ -117,13 +117,56 @@ ICS files are Git-ignored. Templates are in `Templates/`, and `clients.json`
 configures JobCode, client name, rates, mileage allowance, and template path.
 Replace the fictional sender details in the templates before using invoices.
 
+### Required job details
+
 Unlike document-based invoices, calendar invoices may include configured client
-names and be generated as a requested batch without per-job confirmation.
+names or explicitly labeled General-job customer fields and be generated as a
+requested batch without per-job confirmation.
 Calendar job descriptions must provide JobId, JobCode, JobType, Hours, Location,
 and Description; onsite jobs also require Mileage. The title must contain
 `Billable:`. Location and Description support multiple lines. Hours are explicit,
 not inferred from event duration. See
 [the calendar skill](.agents/skills/read-google-calendar/SKILL.md) for all rules.
+
+For one-off customers, use `JobCode: General`, not `JobId: General`. Keep an
+individual job reference in JobId and add both customer labels:
+
+```text
+JobCode: General
+JobId: EXAMPLE-001
+JobType: remote
+Hours: 2
+Location: Remote
+Description: Provide remote setup assistance.
+CustomerName: Example Company
+CustomerAddress: 100 Example Lane
+Suite 2
+Sampletown, MA 00000
+```
+
+CustomerName must be nonempty. The CustomerAddress label is required, but its
+value may be blank. A supplied address continues until the next recognized
+label and is the customer's billing address, separate from the required job
+Location. They are stored as customer_name and customer_address. Other job
+codes do not require these fields. The document-based skill remains name-free.
+
+### Invoice templates and client rates
+
+| Word template | Matching client JobCode |
+| --- | --- |
+| `Templates/BUTemplate.docx` | `BU` |
+| `Templates/MCTemplate.docx` | `MCDHH` |
+| `Templates/GeneralTemplate.docx` | `General` |
+
+Named clients require JobName in clients.json; General has no configured
+JobName and uses the event's CustomerName as ClientName instead. Its separate
+template includes required `{{CustomerName}}` and `{{CustomerAddress}}` table
+placeholders in a Customer Information section at the top. Multiline addresses
+become Word line breaks.
+
+General starts with MCDHH's rates: $85/hour remote, $90/hour onsite, and
+$0.70/mile, configured independently in clients.json. Rates, mileage allowances,
+and template paths always come from configuration, not event text.
 
 Generation attempts every valid pending job, even outside the discovery dates.
 Only a verified save marks a job processed. Invoice files are never overwritten;
@@ -157,6 +200,9 @@ uv run python -m unittest discover -s tests -v
 uv run python -m Scripts.calendar_reader --help
 uv run python -m Scripts.calendar_reader read --help
 ```
+
+For the complete calendar command reference, date boundaries, validation rules,
+and Codex examples, see [TECHNICAL_README.md](TECHNICAL_README.md).
 
 ## Using the document-billing skill
 

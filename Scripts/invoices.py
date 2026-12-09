@@ -124,7 +124,10 @@ def _replace_paragraph(paragraph: ET.Element, values: dict[str, str]) -> set[str
     return used
 
 
-def _render(template: Path, values: dict[str, str], identity: tuple[str, str]) -> bytes:
+def _render(
+    template: Path, values: dict[str, str], identity: tuple[str, str],
+    *, require_customer: bool = False,
+) -> bytes:
     try:
         with ZipFile(template) as package:
             if len(package.namelist()) != len(set(package.namelist())):
@@ -139,6 +142,11 @@ def _render(template: Path, values: dict[str, str], identity: tuple[str, str]) -
                 raise InvoiceError(
                     "invoice_template_invalid",
                     "The billing table must contain all ten documented invoice placeholders.",
+                )
+            if require_customer and not {"CustomerName", "CustomerAddress"}.issubset(used):
+                raise InvoiceError(
+                    "invoice_template_invalid",
+                    "General templates must contain CustomerName and CustomerAddress table placeholders.",
                 )
             output = BytesIO()
             with ZipFile(output, "w") as invoice:
@@ -169,7 +177,8 @@ def create_invoice(
     client = clients.get(record["job_code"])
     if client is None:
         raise InvoiceError("client_not_found", "Add a matching JobCode entry to clients.json, then retry.")
-    for field in ("JobName", "Template"):
+    is_general = record["job_code"] == "General"
+    for field in (("Template",) if is_general else ("JobName", "Template")):
         if not isinstance(client.get(field), str) or not client[field].strip():
             raise InvoiceError("clients_invalid", f"The matching client requires a nonempty {field}.")
     try:
@@ -190,7 +199,7 @@ def create_invoice(
             values = {
                 "CalenderEventDate": event_date.strftime("%m/%d/%Y"),
                 "JobId": record["job_id"],
-                "ClientName": client["JobName"],
+                "ClientName": record["customer_name"] if is_general else client["JobName"],
                 "Location": record["location"],
                 "JobType": "OnSite" if record["job_type"] == "onsite" else "Remote",
                 "BillableHours": format(hours.normalize(), "f"),
@@ -200,6 +209,11 @@ def create_invoice(
                 "Total": _money(total),
                 "Description": record["job_description"],
             }
+            if is_general:
+                values.update({
+                    "CustomerName": record["customer_name"],
+                    "CustomerAddress": record["customer_address"],
+                })
     except DecimalException as error:
         raise InvoiceError("invoice_data_invalid", "The billing amounts exceed supported decimal precision.") from error
     code = _filename_component(record["job_code"])
@@ -207,7 +221,10 @@ def create_invoice(
     filename = f"{code}_{job_id}_{event_date:%m%d%Y}.docx"
     if len(filename.encode("utf-8")) > 240:
         raise InvoiceError("invoice_filename_invalid", "The invoice filename is too long; shorten JobCode or JobId.")
-    payload = _render(template, values, (record["calendar_id"], record["event_id"]))
+    payload = _render(
+        template, values, (record["calendar_id"], record["event_id"]),
+        require_customer=is_general,
+    )
     directory = root / "Invoices"
     destination = directory / filename
     try:

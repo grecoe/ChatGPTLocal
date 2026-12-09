@@ -34,7 +34,9 @@ The contents of `input/` and `output/` are git-ignored because they contain clie
 - Never extract, store, or repeat a client's name (person or organization),
   including "Attn:" and "c/o" lines, in the document-based `billing-to-invoice`
   workflow. The separate calendar workflow may use configured client names
-  from `clients.json` in local invoices; do not infer client names from event text.
+  from `clients.json` in local invoices. For `JobCode: General` only, use the
+  explicitly labeled CustomerName and CustomerAddress from the event description;
+  never infer a customer name from other event text.
 - Addresses, dates, times, and durations are fine to extract.
 - Don't paste raw document text into the conversation. Summarize only the values you need.
 - Never commit anything from `input/`, `output/`, `Data/`, `CalendarData/`, or `Invoices/`.
@@ -82,6 +84,15 @@ The contents of `input/` and `output/` are git-ignored because they contain clie
   and existing invoices. Never reset a tracker or bypass its OS lock.
 - Invoice generation processes every valid pending job, including jobs outside
   the discovery interval. Mark processed only after a verified save.
+- General jobs require a nonempty CustomerName and a CustomerAddress label whose
+  value may be blank. Store them as customer_name and customer_address; an
+  explicitly blank address is an empty string, while a missing label is invalid.
+  CustomerAddress may span multiple lines and is distinct from the job Location.
+  JobId remains the individual job reference; General is the JobCode.
+- General has no JobName in clients.json. Its event's CustomerName supplies
+  ClientName, and GeneralTemplate.docx requires CustomerName and CustomerAddress
+  table placeholders in its top Customer Information section. Named clients
+  still require JobName. Use the configured rates and Template for every job code.
 - Existing invoice conflicts require human review. Do not overwrite, delete,
   rename jobs, or reset completion fields to bypass a conflict.
 - Report errors and partial results, all transition notifications, invoice paths,

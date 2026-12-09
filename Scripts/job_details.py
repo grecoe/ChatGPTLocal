@@ -14,6 +14,8 @@ LABELS = {
     "hours": "hours",
     "mileage": "mileage",
     "description": "job_description",
+    "customername": "customer_name",
+    "customeraddress": "customer_address",
 }
 
 
@@ -42,10 +44,15 @@ class DescriptionText(HTMLParser):
 
 def job_validation_errors(details: dict[str, Any]) -> list[str]:
     errors = []
-    for key, label in (
+    required_strings = [
         ("job_id", "JobId"), ("job_code", "JobCode"), ("job_description", "Description"),
         ("location", "Location"),
-    ):
+    ]
+    if details.get("job_code") == "General":
+        required_strings.append(("customer_name", "CustomerName"))
+        if not isinstance(details.get("customer_address"), str):
+            errors.append("CustomerAddress is required for General jobs; its value may be blank.")
+    for key, label in required_strings:
         value = details.get(key)
         if not isinstance(value, str) or not value.strip():
             errors.append(f"{label} is required and must be a nonempty string.")
@@ -80,7 +87,9 @@ def parse_job_details(description: Any) -> dict[str, Any]:
         description = "".join(parser.parts)
     current = None
     for line in description.splitlines():
-        match = re.fullmatch(r"(JobId|JobCode|JobType|Location|Hours|Mileage|Description)\s*:\s*(.*)", line.strip(), re.I)
+        match = re.fullmatch(
+            r"(" + "|".join(LABELS) + r")\s*:\s*(.*)", line.strip(), re.I,
+        )
         if match:
             label, value = match.groups()
             key = LABELS[label.casefold()]
@@ -90,7 +99,7 @@ def parse_job_details(description: Any) -> dict[str, Any]:
                 continue
             values[key] = value.strip()
             current = key
-        elif current in ("job_description", "location"):
+        elif current in ("job_description", "location", "customer_address"):
             values[current] += "\n" + line.strip()
     details: dict[str, Any] = {
         "job_id": values.get("job_id", "").strip() or None,
@@ -100,6 +109,8 @@ def parse_job_details(description: Any) -> dict[str, Any]:
         "hours": None,
         "mileage": None,
         "job_description": values.get("job_description", "").strip() or None,
+        "customer_name": values.get("customer_name", "").strip() or None,
+        "customer_address": values["customer_address"].strip() if "customer_address" in values else None,
     }
     numeric_fields = ("hours", "mileage") if details["job_type"] == "onsite" else ("hours",)
     for key in numeric_fields:

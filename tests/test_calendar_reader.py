@@ -27,6 +27,8 @@ VALID_JOB_FIELDS = {
     "hours": 2.5,
     "mileage": None,
     "job_description": "Synthetic work",
+    "customer_name": None,
+    "customer_address": None,
     "comments": "",
 }
 
@@ -51,6 +53,64 @@ def event_block(
 
 
 class JobDetailsTests(unittest.TestCase):
+    def test_general_customer_fields_preserve_separate_multiline_addresses(self):
+        result = job_details.parse_job_details(
+            VALID_JOB_DESCRIPTION.replace("TEST-1", "General")
+            + "\nCUSTOMERNAME: Synthetic Customer & Team"
+            "\ncustomeraddress: 100 Example Lane\nSuite 2\nSampletown, MA 00000"
+            "\nMileage: 0"
+        )
+        self.assertEqual(result["customer_name"], "Synthetic Customer & Team")
+        self.assertEqual(result["customer_address"], "100 Example Lane\nSuite 2\nSampletown, MA 00000")
+        self.assertEqual(result["location"], "Example Office")
+        self.assertEqual(result["job_description"], "Synthetic work")
+        self.assertEqual(result["comments"], "")
+
+    def test_general_requires_customer_fields_without_changing_other_job_codes(self):
+        for key, label in (("customer_name", "CustomerName"), ("customer_address", "CustomerAddress")):
+            invalid_values = (None, 123, False) if key == "customer_address" else (None, "", " \t", 123, False)
+            for value in invalid_values:
+                with self.subTest(key=key, value=value):
+                    record = {
+                        **VALID_JOB_FIELDS, "job_code": "General", "is_billable": True, "processed": False,
+                        "customer_name": "Synthetic Customer", "customer_address": "100 Example Lane",
+                        key: value,
+                    }
+                    self.assertFalse(job_details.is_valid_billable_job(record))
+                    self.assertTrue(reader.needs_calendar_check(record))
+                    self.assertTrue(any(label in error for error in job_details.job_validation_errors(record)))
+        self.assertTrue(job_details.is_valid_billable_job({**VALID_JOB_FIELDS, "is_billable": True}))
+        missing = job_details.parse_job_details(VALID_JOB_DESCRIPTION.replace("TEST-1", "General"))
+        self.assertIn("CustomerName is required", missing["comments"])
+        self.assertIn("CustomerAddress is required", missing["comments"])
+
+    def test_general_accepts_explicitly_blank_customer_address_but_not_customer_name(self):
+        description = (
+            VALID_JOB_DESCRIPTION.replace("TEST-1", "General")
+            + "\nCustomerName: Synthetic Customer\nCustomerAddress: "
+        )
+        for value in ("", " \t"):
+            with self.subTest(value=value):
+                result = job_details.parse_job_details(description + value)
+                self.assertEqual(result["customer_address"], "")
+                self.assertEqual(result["comments"], "")
+                self.assertTrue(job_details.is_valid_billable_job({**result, "is_billable": True}))
+                missing_name = job_details.parse_job_details(
+                    description.replace("Synthetic Customer", value),
+                )
+                self.assertIn("CustomerName is required", missing_name["comments"])
+
+    def test_general_duplicate_customer_labels_are_invalid(self):
+        description = (
+            VALID_JOB_DESCRIPTION.replace("TEST-1", "General")
+            + "\nCustomerName: Synthetic Customer\nCustomerAddress: 100 Example Lane"
+        )
+        for label in ("CustomerName", "CustomerAddress"):
+            with self.subTest(label=label):
+                result = job_details.parse_job_details(description + f"\n{label}: Other")
+                self.assertIn(f"Duplicate {label}", result["comments"])
+                self.assertFalse(job_details.is_valid_billable_job({**result, "is_billable": True}))
+
     def test_remote_requires_no_mileage_and_preserves_multiline_description(self):
         result = job_details.parse_job_details(
             "jobid: TEST-JOB-1\r\njobcode: TEST-1\r\nJOBTYPE: REMOTE\r\nHOURS: 2.5\r\n"

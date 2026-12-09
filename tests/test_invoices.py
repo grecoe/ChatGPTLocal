@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import shutil
 import unittest
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
@@ -90,6 +91,99 @@ class InvoiceTests(WorkspaceTests):
                 ))
             result[cells[0]] = cells[1]
         return result
+
+    def use_general_template(self):
+        source = Path(__file__).resolve().parents[1] / "Templates" / "GeneralTemplate.docx"
+        shutil.copyfile(source, self.template)
+        self.clients = [{
+            "JobCode": "General", "RemoteRate": 85, "OnSiteRate": 90,
+            "MileageAllowance": 0.70, "Template": "Templates\\test.docx",
+        }]
+        self.write_clients()
+
+    def test_general_invoices_use_event_customer_without_configured_job_name(self):
+        self.use_general_template()
+        address = "100 Example Lane & Road\nSuite 2\n{{literal customer text}}"
+        for job_type, total in (("remote", "$212.50"), ("onsite", "$232.00")):
+            with self.subTest(job_type=job_type):
+                description = (
+                    VALID_JOB_DESCRIPTION.replace("TEST-1", "General")
+                    .replace("TEST-JOB-1", job_type).replace("remote", job_type)
+                    + "\nCustomerName: Synthetic Customer & Team"
+                    f"\nCustomerAddress: {address}\nMileage: 10"
+                )
+                self.write_calendar(event_block(job_type, description=description))
+                result = self.invoice()
+                self.assertEqual(result["status"], "ok")
+                self.assertEqual(result["pending_job_count"], 0)
+                path = self.root / result["invoices"][0]["invoice_file"]
+                values = self.values(path)
+                self.assertEqual(values["Company Name:"], "Synthetic Customer & Team")
+                self.assertEqual(values["Company Address:"], address)
+                self.assertEqual(values["Client:"], "Synthetic Customer & Team")
+                self.assertEqual(values["Location:"], "Example Office")
+                self.assertEqual(values["Total:"], total)
+                self.assertEqual(path.name, f"General_{job_type}_12012026.docx")
+                with ZipFile(path) as package:
+                    document = ET.fromstring(package.read("word/document.xml"))
+                tables = document.findall("w:body/w:tbl", NS)
+                self.assertIn("Synthetic Customer & Team", "".join(tables[0].itertext()))
+                self.assertNotIn("Example Office", "".join(tables[0].itertext()))
+                self.assertEqual(
+                    self.saved()["events"][-1]["customer_address"], address,
+                )
+
+    def test_general_missing_customer_is_rechecked_before_invoicing_outside_range(self):
+        self.use_general_template()
+        description = VALID_JOB_DESCRIPTION.replace("TEST-1", "General")
+        self.write_calendar(event_block(description=description))
+        blocked = self.invoice()
+        self.assertEqual(blocked["invoice_count"], 0)
+        self.assertEqual(blocked["pending_job_count"], 0)
+        self.assertIn("CustomerName is required", self.saved()["events"][0]["comments"])
+        self.assertFalse((self.root / "Invoices").exists())
+        self.write_calendar(event_block(
+            description=description + "\nCustomerName: Synthetic Customer\nCustomerAddress: 100 Example Lane",
+        ))
+        fixed = self.invoice(start=date(2026, 12, 7), end=date(2026, 12, 7))
+        self.assertEqual(fixed["invoice_count"], 1)
+        self.assertEqual(fixed["notifications"][0]["code"], "job_ready")
+        self.assertTrue(self.saved()["events"][0]["processed"])
+
+    def test_general_invoice_accepts_blank_customer_address(self):
+        self.use_general_template()
+        self.write_calendar(event_block(
+            description=VALID_JOB_DESCRIPTION.replace("TEST-1", "General")
+            + "\nCustomerName: Synthetic Customer\nCustomerAddress:\nMileage: 0",
+        ))
+        result = self.invoice()
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["invoice_count"], 1)
+        path = self.root / result["invoices"][0]["invoice_file"]
+        self.assertEqual(self.values(path)["Company Name:"], "Synthetic Customer")
+        self.assertEqual(self.values(path)["Company Address:"], "")
+        self.assertEqual(self.saved()["events"][0]["customer_address"], "")
+        self.assertTrue(self.saved()["events"][0]["processed"])
+
+    def test_general_template_cannot_omit_customer_information(self):
+        self.clients[0]["JobCode"] = "General"
+        self.write_clients()
+        self.write_calendar(event_block(
+            description=VALID_JOB_DESCRIPTION.replace("TEST-1", "General")
+            + "\nCustomerName: Synthetic Customer\nCustomerAddress: 100 Example Lane",
+        ))
+        result = self.invoice()
+        self.assertEqual(result["invoice_errors"][0]["code"], "invoice_template_invalid")
+        self.assertEqual(result["pending_job_count"], 1)
+        self.assertFalse((self.root / "Invoices").exists())
+
+    def test_named_clients_still_require_a_job_name(self):
+        del self.clients[0]["JobName"]
+        self.write_clients()
+        self.write_calendar(event_block())
+        result = self.invoice()
+        self.assertEqual(result["invoice_errors"][0]["code"], "clients_invalid")
+        self.assertEqual(result["pending_job_count"], 1)
 
     def test_read_only_default_does_not_create_invoices(self):
         self.write_calendar(event_block())

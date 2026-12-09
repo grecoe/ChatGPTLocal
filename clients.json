@@ -14,5 +14,12 @@
         "OnSiteRate": 90.00,
         "MileageAllowance": 0.70,
         "Template": "Templates\\MCTemplate.docx"
+    },
+    {
+        "JobCode": "General",
+        "RemoteRate": 85.00,
+        "OnSiteRate": 90.00,
+        "MileageAllowance": 0.70,
+        "Template": "Templates\\GeneralTemplate.docx"
     }
 ]
