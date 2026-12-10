@@ -26,8 +26,8 @@ you want to avoid sending calendar content to an AI service.
 
 Install uv and your chosen Python version using the main README. Codex is only
 needed for the AI-assisted path. Ask before installing or restoring packages.
-Use this repository's manifest, lockfile, and virtual environment; never copy
-them from the Calendar workspace.
+Keep this repository's own manifest, lockfile, and environment; never copy
+them from another workspace.
 
 **Windows: PowerShell**
 
@@ -74,19 +74,19 @@ the calendar.
 Billable: Equipment setup
 ```
 
-**General job: event description (remote)**
+**General Job: Event Description Remote**
 ```text
 JobCode: General
-JobId: EXAMPLE-001
+JobId: ABCDE
 JobType: Remote
 Mileage: 0
 Hours: 2
 Description: Install and configure equipment.
-Location: Remote
-CustomerName: Example Company
-CustomerAddress: 100 Example Lane
-Suite 2
-Sampletown, MA 00000
+Location: 225 Main Street
+North Reading MA 98564
+CustomerName: Freds Apothecary
+CustomerAddress: 2345 West Main Street
+Londonderry NH 60124
 ```
 
 **Onsite job: event description**
@@ -116,19 +116,21 @@ Description: Provide remote setup assistance.
 
 | Description label | Required value |
 | --- | --- |
-| `JobId:` | Nonempty string identifying the job; stored as `job_id` |
-| `JobCode:` | Nonempty client code, such as `BU`, `MCDHH`, or `General` |
+| `JobId:` | Optional nonempty personal job reference; stored as `job_id` |
+| `JobCode:` | Exact client code: `BU`, `MCDHH`, `DPC`, `Harvard`, or `General` |
+| `RequestId:` | Required nonempty vendor request reference for MCDHH only |
 | `JobType:` | `remote` or `onsite`, ignoring case |
 | `Location:` | Required nonempty string for both job types; can contain multiple address lines |
 | `Hours:` | Finite, nonnegative number; zero and decimals are accepted |
 | `Mileage:` | Finite, nonnegative number for onsite jobs; optional and ignored for remote jobs |
+| `OnSiteHours:` | Optional onsite portion of Hours; use onsite type for mixed work; must be between zero and Hours |
 | `Description:` | Nonempty job summary; can continue across multiple lines until the next recognized label |
-| `CustomerName:` | Required nonempty customer/company name for `JobCode: General` |
-| `CustomerAddress:` | Required label for General; value may be blank or a multiline customer billing address, separate from job Location |
+| `CustomerName:` | Required nonempty customer/company name for General |
+| `CustomerAddress:` | Required label for General; may be blank or a multiline billing address, separate from Location |
 
 Labels are case-insensitive, and surrounding whitespace is trimmed. Empty or
 whitespace-only required values and duplicate labels are invalid, except
-`CustomerAddress:` may be blank for General jobs. Negative numbers,
+`CustomerAddress:` may be blank. Negative numbers,
 `NaN`, and infinity are invalid for hours and applicable mileage.
 `Hours` is the explicit billable duration, **not** the event's scheduled length.
 `Description:` is a label inside the description box, not a separate Google
@@ -143,15 +145,16 @@ the calendar's UID/recurring-occurrence identity. It stays a string, including
 leading zeros, and does not replace the event's stable tracking identity.
 With invoicing enabled, JobCode must exactly match an entry in `clients.json`.
 Its JobName, rates, mileage allowance, and Template determine the invoice.
-General omits JobName and uses the event's CustomerName instead. Its CustomerAddress
+General uses the event's CustomerName instead. Its CustomerAddress
 continues until the next recognized label. Use `JobCode: General`, not
-`JobId: General`; JobId remains the individual job reference.
+`JobId: General`; JobId remains an optional individual job reference.
+MCDHH instead requires RequestId, independently of any optional JobId.
 
-A title marker alone is not enough. For example, `JobId:` without a value
-produces a `JobId` error in the record's `comments` in
+A title marker alone is not enough. For example, MCDHH without `RequestId`
+produces a validation error in the record's `comments` in
 `CalendarData/events.json` and keeps it out of `pending_jobs`. Correct the
 event, export again, and rerun to clear resolved errors. Existing unprocessed
-records missing `job_id` or `location` are rechecked before queuing, even outside the current
+records missing required job fields are rechecked before queuing, even outside the current
 date range; completed records remain unchanged. Unmarked events are still
 tracked and rechecked so they can become billable later.
 
@@ -160,7 +163,7 @@ tracked and rechecked so they can become billable later.
 Enter these commands directly in PowerShell or macOS Terminal, **not** at a
 Codex prompt. The examples use `--locked --offline` so uv uses the prepared
 environment without fetching packages. If dependencies are missing, complete
-`uv sync --locked` first.
+the setup in README first, asking before restoring packages.
 
 ### Read an inclusive date range
 
@@ -215,12 +218,21 @@ explicit flag to create DOCX files and complete successfully invoiced jobs:
 uv run --locked --offline python -m Scripts.calendar_reader read --start 2026-12-01 --end 2026-12-07 --create-invoices
 ```
 
-Files go to private, Git-ignored `Invoices/[JobCode]_[JobId]_[MMDDYYYY].docx`.
-For example, `JobCode: BU`, `JobId: REF-001`, and an event on December 8, 2026
-produce `Invoices/BU_REF-001_12082026.docx`. The date is the event date in the
-calendar's time zone, independent of `--time-zone` used for filtering.
-This processes every valid pending job, including jobs outside the discovery
-range that were cached on earlier runs. It does not send invoices.
+All supplied clients use consolidated period billing. Files go to private,
+Git-ignored `Invoices/[JobCode]_[MMDDYYYY start]_[MMDDYYYY end].docx`.
+For example, BU jobs in this span share `Invoices/BU_12012026_12072026.docx`.
+General uses `Invoices/General_[client initials]_[MMDDYYYY invoice date].docx`,
+with one date and initials from CustomerName, for example
+`General_ECS_12072026.docx`. Customers are still grouped separately by their
+full billing details. Matching initials/date filenames cause invoice_conflict,
+never automatic overwriting; the full billing span remains inside the document.
+Only unprocessed jobs overlapping the requested span are included, even when
+the span crosses months. Cached jobs outside it stay pending. Already processed
+overlaps are reported and skipped. No automatic schedule or delivery is involved.
+Invoice date is the final included day. Invoice number and invoice-level
+description are left as `[ENTER INVOICE NUMBER]` and
+`[ENTER INVOICE DESCRIPTION]` in the intro table for manual entry in Word,
+independently of calendar job descriptions.
 
 ### Command reference
 
@@ -237,7 +249,7 @@ uv run --locked --offline python -m Scripts.calendar_reader read --help
 | `--time-zone IANA_ZONE` | Override the filtering time zone; default is the export's zone, or UTC |
 | `--calendar-id LABEL` | Stable identity override, required for exports with no calendar name |
 | `--query TEXT` | Optional case-insensitive substring in event titles/descriptions; narrows new discovery only |
-| `--create-invoices` | Generate invoices for valid pending jobs, then mark verified successes processed |
+| `--create-invoices` | Consolidate unprocessed jobs in the date span by code, then mark verified groups processed |
 
 Use the default calendar identity unless an override is needed. If you choose a
 `--calendar-id`, use the same label consistently from the first import onward.
@@ -275,12 +287,8 @@ helper's JSON results.
 
 ## 3. Run with Codex
 
-Open ChatGPTLocal as the primary project folder in Codex, or launch the
-installed, signed-in Codex CLI from the workspace root:
-
-```text
-codex
-```
+Open ChatGPTLocal as the primary project folder in the ChatGPT app, Codex CLI,
+or Codex IDE extension, using your installed, signed-in Codex setup.
 
 Review any workspace-trust and tool-approval requests before approving them.
 You do not need to enable unrestricted tool access or add an MCP integration.
@@ -319,17 +327,16 @@ or test the skill do not authorize running it on personal exports.
 
 If the skill is missing, type `/skills` inside Codex and check that
 `read-google-calendar` is available. Project skills are discovered under
-`.agents/skills`. Confirm you launched Codex in this workspace rather than a
+`.agents/skills`. Confirm you opened ChatGPTLocal as the primary workspace rather than a
 different repository. Use the direct Python commands if the skill is unavailable.
 
 Other coding agents can read [AGENTS.md](AGENTS.md) and the skill instructions
 and execute the same Python commands. Their skill-discovery and invocation
-syntax may differ; do not assume Codex's `$read-google-calendar` works in every agent.
-
-The document-based billing skill stays separate and name-free. Calendar General
-jobs may use only their explicitly labeled customer fields; do not infer names.
-This workspace's private export, tracker, and invoices are independent of the
-Calendar workspace. Use one workspace for future billing to avoid duplicates.
+syntax may differ; do not assume Codex's skill invocation works in every agent.
+The existing billing-to-invoice document workflow retains its name-exclusion
+and per-document confirmation rules. Calendar application code is synchronized
+with Calendar; private exports, processing history, invoices, and environments
+remain independent. Use one workspace for actual billing to avoid duplicates.
 
 ## 4. Understand what a read does
 
@@ -337,7 +344,8 @@ A `read` is **not a dry run**: successful and partial reads update
 `CalendarData/events.json`. The source ICS file remains unchanged. The tracker
 is private and Git-ignored.
 
-The date range controls **new discovery**, not the entire pending queue.
+The date range controls **new discovery** and eligibility for period invoices,
+not the entire returned pending queue.
 Previously stored non-billable or invalid unprocessed jobs are rechecked even
 outside the range. Every read returns all stored valid billable unprocessed
 jobs as retries, regardless of date.
@@ -350,7 +358,9 @@ jobs as retries, regardless of date.
 | `count`, `events` | Successfully checked eligible event details, possibly outside the interval |
 | `pending_job_count`, `pending_jobs` | Valid billable jobs still unprocessed, including failed invoice attempts |
 | `invoices_requested` | Whether --create-invoices was supplied |
-| `invoice_count`, `invoices` | Jobs finalized this run, with paths and created/recovered status |
+| `invoice_count`, `invoices` | Invoices finalized this run, with paths, included event_ids/job_count, and created/recovered status |
+| `invoice_total` | Two-decimal string summing finalized invoice totals across customers, including reimbursements; excludes skipped/failed invoices. Each invoices entry also has its own invoice_total. |
+| `already_processed_count`, `already_processed` | Previously invoiced overlapping jobs, reported but not rebilled |
 | `invoice_errors` | Client lookup, template, billing-data, filename, or save failures |
 | `notifications` | Newly billable jobs, corrected jobs, and validation problems |
 | `recheck_errors` | Stored events canceled or absent from the selected export |
@@ -361,28 +371,37 @@ that an invoice was generated: use `invoices` for verified successes.
 Client names, rates, and Template paths are in `clients.json`. The file has no
 `JobType`: that value comes from each calendar event.
 
-`Templates/BUTemplate.docx` is for `JobCode: BU`, and
-`Templates/MCTemplate.docx` is for `JobCode: MCDHH`. Both include `{{JobId}}`
-for the job/referral ID and `{{ClientName}}` for the matching client's current
-`JobName`. `Templates/GeneralTemplate.docx` is for `JobCode: General`, which has no
-configured JobName. It uses CustomerName as ClientName and adds required
-`{{CustomerName}}` and `{{CustomerAddress}}` table placeholders at the top.
-General starts with the same rates as MCDHH, configured independently.
-The generator follows the Template property rather than hardcoding
-this mapping; Windows and macOS path separators are accepted. It uses decimal
-arithmetic and rounds the final total to cents, half up. Remote jobs use zero
-mileage; multiline Location blocks become Word line breaks. See
-[Invoice templates and client rates](README.md#invoice-templates-and-client-rates).
+The new templates share `Templates/BaseTemplateNew.docx`; clients.json selects
+BU, MCDHH, DPC, Harvard, or General variants. MCDHH alone has a Request ID column.
+The invoice header uses configured recipients for BU/MCDHH/DPC/Harvard, event billing
+recipients for General, and fictional issuer details for privacy. Configured
+recipient addresses replicate the partial blocks from the original invoices,
+omitting Harvard's named personal contact.
+Keep real issuer details in Git-ignored private template copies.
+Windows and macOS Template path separators are accepted.
+Mixed remote/onsite hours use the two configured rates; mileage and travel
+reimbursements are shown separately. The job table records dates only, with
+no Time column. The bottom table shows total hours at the current rate for
+remote and onsite work separately: two rows when mixed, one otherwise.
+Decimal arithmetic rounds only the
+final group total to cents, half up. See the authoritative
+[per-code event format and rate assumptions](Templates/CalendarEventFormat.md).
 
 An invoice save is verified before processed, processed_at, and invoice_file
 are recorded under the tracker lock. Invoice paths in the tracker are relative
 to the workspace for portability. A crash or failed tracker save can leave a
 completed DOCX with an unprocessed record: the next attempt recovers an identical
-invoice bearing the same event identity without rewriting it. A different file
+invoice bearing the same group identities without rewriting it. Retry the
+same billing span/configuration for recovery. A different file
 or colliding event identity produces invoice_conflict and stays unprocessed.
 Never delete or overwrite a conflicting invoice automatically.
 Atomic publication uses same-folder hard links; use a local filesystem that
 supports them, such as NTFS or APFS.
+Unreconciled saved invoices also block overlapping retries with different spans.
+Invalid billable jobs block their code's group; partial reads, missing billable
+codes, and discovery --query prevent safe consolidation. Late jobs sharing an
+existing code/span filename require review, never an automatic overwrite.
+Legacy InvoiceMode: job clients retain single-job behavior and JobId filenames.
 
 Job fields and validation are documented in
 [Required job details](README.md#required-job-details). `Hours` must come from
@@ -411,6 +430,8 @@ command. Re-reading an old export cannot detect the correction.
 | `invoice_data_invalid` / `invoice_filename_invalid` | Correct invalid billing values or filename characters; values are never silently substituted |
 | `invoice_write_failed` | Fix Invoices storage/permissions and hard-link support, then retry |
 | `invoice_conflict` | Preserve the existing file for review; do not reset completion flags or invent a new filename |
+| `invoice_period_incomplete` | Correct invalid events, resolve recheck errors, and omit --query |
+| `invoice_recipient_conflict` | Correct inconsistent billing recipients or use separate client codes |
 
 Do not delete `events.json`, edit completion flags, or remove protected records
 to make a rerun succeed. Do not place raw JSON output or calendar exports in

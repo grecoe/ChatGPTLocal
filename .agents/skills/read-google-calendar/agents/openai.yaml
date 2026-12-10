@@ -1,7 +1,7 @@
 interface:
   display_name: "Read calendar and create invoices"
-  short_description: "Read local ICS exports and create tracked DOCX invoice batches"
-  default_prompt: "Use $read-google-calendar to read my local ICS export and create invoices for valid pending jobs. Ask for the start date if I have not supplied one."
+  short_description: "Create consolidated date-span invoices and report totals"
+  default_prompt: "Use $read-google-calendar to read my local ICS export and create consolidated invoices for valid unprocessed jobs in the requested date span. Report created/recovered paths, total invoiced, and remaining pending jobs. Ask for the start date only if I have not supplied one."
 
 policy:
   allow_implicit_invocation: true

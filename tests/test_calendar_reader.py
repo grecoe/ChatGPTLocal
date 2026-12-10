@@ -139,7 +139,7 @@ class JobDetailsTests(unittest.TestCase):
                         self.assertIn("Location is required", result["comments"])
                         self.assertFalse(job_details.is_valid_billable_job({**result, "is_billable": True}))
 
-    def test_job_id_is_required_and_preserves_string_values(self):
+    def test_job_id_is_optional_but_preserves_supplied_string_values(self):
         for value in (None, "", " \t", " JOB-001 ", "000123"):
             with self.subTest(value=value):
                 description = VALID_JOB_DESCRIPTION.replace("JobId: TEST-JOB-1\n", "")
@@ -148,16 +148,16 @@ class JobDetailsTests(unittest.TestCase):
                 result = job_details.parse_job_details(description)
                 expected = value.strip() if value is not None else ""
                 self.assertEqual(result["job_id"], expected or None)
-                if expected:
+                if expected or value is None:
                     self.assertEqual(result["comments"], "")
                     self.assertEqual(result["job_description"], "Synthetic work")
                     self.assertTrue(job_details.is_valid_billable_job({**result, "is_billable": True}))
                 else:
-                    self.assertIn("JobId is required", result["comments"])
+                    self.assertIn("JobId, when supplied", result["comments"])
                     self.assertFalse(job_details.is_valid_billable_job({**result, "is_billable": True}))
 
     def test_invalid_cached_job_ids_are_rechecked_and_cannot_be_queued(self):
-        for value in (None, "", " \t", 123, False, [], {}):
+        for value in ("", " \t", 123, False, [], {}):
             with self.subTest(value=value):
                 record = {
                     **VALID_JOB_FIELDS, "job_id": value, "is_billable": True, "processed": False,
@@ -212,9 +212,9 @@ class JobDetailsTests(unittest.TestCase):
 
     def test_missing_and_invalid_required_fields_have_readable_comments(self):
         cases = [
-            ("", ("JobId", "JobCode", "JobType", "Description")),
-            (None, ("JobId", "JobCode", "JobType", "Description")),
-            ("JobCode: \nJobType: hybrid\nDescription: ", ("JobId", "JobCode", "JobType", "Description")),
+            ("", ("JobCode", "JobType", "Description")),
+            (None, ("JobCode", "JobType", "Description")),
+            ("JobCode: \nJobType: hybrid\nDescription: ", ("JobCode", "JobType", "Description")),
             (VALID_JOB_DESCRIPTION.replace("remote", "onsite"), ("Mileage is required",)),
         ]
         for description, messages in cases:
@@ -648,7 +648,7 @@ class TrackerTests(WorkspaceTests):
         first = self.track()
         record = self.saved()["events"][0]
         self.assertTrue(record["is_billable"])
-        for label in ("JobId", "JobCode", "Hours", "Mileage"):
+        for label in ("JobCode", "Hours", "Mileage"):
             self.assertIn(label, record["comments"])
         self.assertEqual(first["pending_jobs"], [])
         self.assertEqual(first["notifications"][0]["code"], "job_validation_failed")
@@ -689,48 +689,52 @@ class TrackerTests(WorkspaceTests):
         self.assertEqual(fixed["pending_jobs"][0]["hours"], 2.5)
         self.assertEqual(fixed["notifications"][0]["code"], "job_ready")
 
-    def test_missing_job_id_is_saved_with_comments_until_corrected(self):
+    def test_missing_mcdhh_request_id_is_saved_with_comments_until_corrected(self):
+        description = VALID_JOB_DESCRIPTION.replace("TEST-1", "MCDHH").replace("JobId: TEST-JOB-1\n", "")
         self.write_calendar(event_block(
-            description=VALID_JOB_DESCRIPTION.replace("JobId: TEST-JOB-1\n", ""),
+            description=description,
         ))
         blocked = self.track()
         original = self.saved()["events"][0]
         self.assertIsNone(original["job_id"])
-        self.assertIn("JobId is required", original["comments"])
+        self.assertIn("RequestId is required", original["comments"])
         self.assertEqual(blocked["pending_jobs"], [])
         self.assertEqual(blocked["notifications"][0]["code"], "job_validation_failed")
-        self.write_calendar(event_block())
+        self.write_calendar(event_block(description=description + "\nRequestId: 000123"))
         fixed = self.track(start=date(2026, 12, 7), end=date(2026, 12, 7))
         record = fixed["pending_jobs"][0]
-        self.assertEqual(record["job_id"], "TEST-JOB-1")
+        self.assertEqual(record["request_id"], "000123")
         self.assertEqual(record["comments"], "")
         self.assertEqual(record["event_id"], original["event_id"])
         self.assertEqual(record["first_seen_at"], original["first_seen_at"])
         self.assertEqual(fixed["notifications"][0]["code"], "job_ready")
         self.write_calendar(event_block(
-            description=VALID_JOB_DESCRIPTION.replace("TEST-JOB-1", "CHANGED"),
+            description=description + "\nRequestId: CHANGED",
         ))
         retry = self.track()
         self.assertEqual(retry["count"], 0)
         self.assertEqual(retry["pending_jobs"], fixed["pending_jobs"])
 
-    def test_legacy_missing_job_id_is_rechecked_without_modifying_completed_history(self):
-        self.write_calendar(event_block("legacy"), event_block("paid"))
+    def test_legacy_missing_request_id_is_rechecked_without_modifying_completed_history(self):
+        description = VALID_JOB_DESCRIPTION.replace("TEST-1", "MCDHH") + "\nRequestId: 000123"
+        self.write_calendar(
+            event_block("legacy", description=description), event_block("paid", description=description),
+        )
         self.track()
         tracker = self.saved()
         self.complete(tracker["events"][1])
         for record in tracker["events"]:
-            del record["job_id"]
+            del record["request_id"]
         paid = tracker["events"][1].copy()
         self.tracker.write_text(json.dumps(tracker), encoding="utf-8")
         loaded = reader.load_tracker(self.tracker)
         legacy = next(record for record in loaded.values() if record["ics_uid"] == "legacy")
-        self.assertIn("JobId is required", legacy["comments"])
+        self.assertIn("RequestId is required", legacy["comments"])
         self.assertTrue(reader.needs_calendar_check(legacy))
         fixed = self.track(start=date(2026, 12, 7), end=date(2026, 12, 7))
         self.assertEqual(fixed["count"], 1)
         self.assertEqual(fixed["pending_job_count"], 1)
-        self.assertEqual(fixed["pending_jobs"][0]["job_id"], "TEST-JOB-1")
+        self.assertEqual(fixed["pending_jobs"][0]["request_id"], "000123")
         self.assertEqual(fixed["notifications"][0]["code"], "job_ready")
         self.assertEqual(self.saved()["events"][1], paid)
 

@@ -115,21 +115,29 @@ connection. `CalendarData/events.json` preserves event identities and processing
 history, and `Invoices/` holds generated DOCX files. All three directories and
 ICS files are Git-ignored. Templates are in `Templates/`, and `clients.json`
 configures JobCode, client name, rates, mileage allowance, and template path.
-Replace the fictional sender details in the templates before using invoices.
+The supplied templates contain fictional issuer details. Keep personalized
+copies under Git-ignored `Templates/private/` and select them in local configuration;
+never publish real issuer details or the original source invoice documents.
 
 ### Required job details
 
 Unlike document-based invoices, calendar invoices may include configured client
 names or explicitly labeled General-job customer fields and be generated as a
 requested batch without per-job confirmation.
-Calendar job descriptions must provide JobId, JobCode, JobType, Hours, Location,
-and Description; onsite jobs also require Mileage. The title must contain
-`Billable:`. Location and Description support multiple lines. Hours are explicit,
-not inferred from event duration. See
-[the calendar skill](.agents/skills/read-google-calendar/SKILL.md) for all rules.
+Calendar job descriptions must provide JobCode, JobType, Hours, Location,
+and Description; onsite jobs also require Mileage. JobId is optional but must
+be nonempty when supplied. MCDHH alone requires RequestId, preserving leading
+zeros. The title must contain `Billable:`, ignoring case. Location and Description
+support multiple lines. Hours are finite and nonnegative, never inferred from
+event duration. Optional OnSiteHours specifies the onsite portion of total
+Hours for mixed work; use JobType: onsite, with 0 <= OnSiteHours <= Hours.
+See [the per-code event format](Templates/CalendarEventFormat.md) and
+[the calendar skill](.agents/skills/read-google-calendar/SKILL.md).
+Copyable synthetic jobs for all five codes are in
+[CalanderEventsExample.md](Templates/CalanderEventsExample.md).
 
 For one-off customers, use `JobCode: General`, not `JobId: General`. Keep an
-individual job reference in JobId and add both customer labels:
+optional individual job reference in JobId and add both customer labels:
 
 ```text
 JobCode: General
@@ -147,51 +155,83 @@ Sampletown, MA 00000
 CustomerName must be nonempty. The CustomerAddress label is required, but its
 value may be blank. A supplied address continues until the next recognized
 label and is the customer's billing address, separate from the required job
-Location. They are stored as customer_name and customer_address. Other job
-codes do not require these fields. The document-based skill remains name-free.
+Location. They are stored as customer_name and customer_address.
+BU, MCDHH, DPC, and Harvard use configured institutional recipients, including
+partial addresses without named personal contacts; they do not require these
+customer fields. General groups separately by the exact billing name/address.
+The document-based skill remains name-free.
 
 ### Invoice templates and client rates
 
-| Word template | Matching client JobCode |
-| --- | --- |
-| `Templates/BUTemplate.docx` | `BU` |
-| `Templates/MCTemplate.docx` | `MCDHH` |
-| `Templates/GeneralTemplate.docx` | `General` |
+| JobCode | Current Word template | Remote/hour | Onsite/hour |
+| --- | --- | --- | --- |
+| BU | `Templates/BUTemplateNew.docx` | $86 | $91 |
+| MCDHH | `Templates/MCDHHTemplateNew.docx` | $79 | $84 |
+| DPC | `Templates/DPCTemplateNew.docx` | $79 | $84 |
+| Harvard | `Templates/HarvardTemplateNew.docx` | $115 | $120 |
+| General | `Templates/GeneralTemplateNew.docx` | $79 | $84 |
 
-Named clients require JobName in clients.json; General has no configured
-JobName and uses the event's CustomerName as ClientName instead. Its separate
-template includes required `{{CustomerName}}` and `{{CustomerAddress}}` table
-placeholders in a Customer Information section at the top. Multiline addresses
-become Word line breaks.
+`BaseTemplateNew.docx` is the shared synthetic layout. Rates and assumptions
+are independently configured in clients.json and explained in the event guide;
+never infer rates from job text. The user-directed base-plus-$5 assumption is
+not proof that every remote/onsite rate was observed in an original invoice.
+DPC/MCDHH bill $0.70/mile plus miles/50*$39.50 travel time. General bills mileage
+without travel time. BU/Harvard allowances are unconfirmed: positive mileage
+fails explicitly until configured. Use Decimal arithmetic and round only each
+final invoice total half up to cents.
 
-General starts with MCDHH's rates: $85/hour remote, $90/hour onsite, and
-$0.70/mile, configured independently in clients.json. Rates, mileage allowances,
-and template paths always come from configuration, not event text.
+All supplied clients use InvoiceMode: period. Generate one invoice per code
+over the requested date span, with General separated by billing recipient.
+Only unprocessed jobs overlapping the span are invoiced. Spans may cross months;
+cached jobs outside the span remain pending. Previously processed overlaps are
+reported as skipped, never rebilled. Invalid billable jobs block their code;
+partial reads, unidentified billable jobs, and discovery --query prevent safe
+consolidation. Explicit legacy InvoiceMode: job retains single-job behavior,
+including JobId filenames and cached retries outside the discovery span.
 
-Generation attempts every valid pending job, even outside the discovery dates.
-Only a verified save marks a job processed. Invoice files are never overwritten;
-conflicts remain pending for review. A read-only run still updates the tracker
-but creates no invoices. Neither workflow sends invoices or modifies Google.
+Named-client files use `Invoices/[JobCode]_[MMDDYYYY start]_[MMDDYYYY end].docx`.
+General uses `Invoices/General_[client initials]_[MMDDYYYY invoice date].docx`,
+with one date and the full billing span inside the document. Invoice date is
+the span's final included day. Leave `[ENTER INVOICE NUMBER]` and
+`[ENTER INVOICE DESCRIPTION]` in the intro table for manual entry in Word;
+the latter is independent of job descriptions.
+Assignment rows print dates only, with no Time column. The bottom table shows
+total remote and/or onsite hours at each current rate, with one row per applicable
+type. Miles, Mileage, and Travel use separate lines in reimbursement cells.
+
+Only a verified save marks the entire group's jobs processed under the tracker
+lock. Existing invoice files are never overwritten; conflicts remain pending
+for review. Matching General initials/date filenames also cause explicit conflicts.
+Recover a failed tracker save by retrying the same span and configuration;
+saved membership blocks duplicate billing through a different span.
+A read-only run still updates the tracker but creates no invoices.
+Neither workflow sends invoices or modifies Google.
 
 For a routine successful calendar invoice run, the expected agent response
-identifies the local file and remaining work, for example:
+identifies the local file, combined total across customers, and remaining work:
 
 ```text
-Created: Invoices\BU_EXAMPLE-001_12082026.docx
+Created: Invoices\BU_12012026_12072026.docx
+Total invoiced: $172.00
 Remaining valid pending jobs: 0
 ```
 
 Actual paths come from the helper. Recovered files are labeled `Recovered:`;
 multiple invoices include the total count and every created/recovered path.
-Zero invoices are reported explicitly. Errors, validation warnings, and
-transition notifications are always included when present. Routine success
+The helper's top-level `invoice_total` sums finalized, individually rounded
+invoice totals including reimbursements; skipped and failed invoices are excluded.
+Each invoice also provides its own `invoice_total`, as a two-decimal string.
+Zero invoices and a $0.00 total are reported explicitly. Errors, validation warnings,
+transition notifications, and nonzero already_processed_count are always included. Routine success
 responses omit delivery-status disclaimers; read details are included for
 read-only runs or when requested.
 
-The initial port copies exports, the tracker, and existing invoices together,
-leaving the original Calendar workspace unchanged. The two workspaces are
-independent after the copy: use one for future billing, not both, or their
-processing histories will diverge and duplicate invoices can result.
+The calendar engine, client configuration, synthetic templates, and offline
+tests are synchronized with the Calendar application. Codex retains its own
+skills, document-billing workflow, dependency manifest, lockfile, and environment.
+Private exports, trackers, and generated invoices are not synchronized.
+Use one workspace for actual billing, not both, or their independent processing
+histories can diverge and produce duplicate invoices.
 
 Offline development checks (synthetic data only):
 

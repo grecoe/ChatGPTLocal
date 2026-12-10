@@ -72,3 +72,22 @@ Data/
 *.ics
 CalendarData/
 Invoices/
+
+# Private source invoices and personalized templates
+Templates/BU.docx
+Templates/DPC.docx
+Templates/Harvard.docx
+Templates/MCDHH.docx
+Templates/private/
+private/
+
+# Local Python caches and credentials
+.pytest_cache/
+.env.*
+!.env.example
+credentials*.json
+client_secret*.json
+*google-client*.json
+token*.json
+*.pem
+*.key

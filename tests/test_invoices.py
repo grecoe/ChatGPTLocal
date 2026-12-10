@@ -2,8 +2,6 @@ from datetime import date
 import contextlib
 import io
 import json
-from pathlib import Path
-import shutil
 import unittest
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
@@ -40,23 +38,30 @@ class InvoiceTests(WorkspaceTests):
     def write_clients(self):
         (self.root / "clients.json").write_text(json.dumps(self.clients), encoding="utf-8")
 
-    def write_template(self, *, split=False, unknown=False):
+    def write_template(self, *, split=False, unknown=False, general=False):
         document = ET.Element(f"{{{W}}}document")
         body = ET.SubElement(document, f"{{{W}}}body")
-        table = ET.SubElement(body, f"{{{W}}}tbl")
-        ET.SubElement(table, f"{{{W}}}tblPr")
-        grid = ET.SubElement(table, f"{{{W}}}tblGrid")
-        for _ in range(2):
-            ET.SubElement(grid, f"{{{W}}}gridCol")
-        for label, token in FIELDS:
-            row = ET.SubElement(table, f"{{{W}}}tr")
-            for text in (label, "{{" + ("Unknown" if unknown and label == "Total" else token) + "}}"):
-                cell = ET.SubElement(row, f"{{{W}}}tc")
-                paragraph = ET.SubElement(cell, f"{{{W}}}p")
-                parts = (text[:5], text[5:]) if split and text.startswith("{{") else (text,)
-                for part in parts:
-                    run = ET.SubElement(paragraph, f"{{{W}}}r")
-                    ET.SubElement(run, f"{{{W}}}t").text = part
+        tables = [FIELDS]
+        if general:
+            tables = [
+                [("Company Name:", "CustomerName"), ("Company Address:", "CustomerAddress")],
+                [(label + ":", token) for label, token in FIELDS],
+            ]
+        for fields in tables:
+            table = ET.SubElement(body, f"{{{W}}}tbl")
+            ET.SubElement(table, f"{{{W}}}tblPr")
+            grid = ET.SubElement(table, f"{{{W}}}tblGrid")
+            for _ in range(2):
+                ET.SubElement(grid, f"{{{W}}}gridCol")
+            for label, token in fields:
+                row = ET.SubElement(table, f"{{{W}}}tr")
+                for text in (label, "{{" + ("Unknown" if unknown and label.rstrip(":") == "Total" else token) + "}}"):
+                    cell = ET.SubElement(row, f"{{{W}}}tc")
+                    paragraph = ET.SubElement(cell, f"{{{W}}}p")
+                    parts = (text[:5], text[5:]) if split and text.startswith("{{") else (text,)
+                    for part in parts:
+                        run = ET.SubElement(paragraph, f"{{{W}}}r")
+                        ET.SubElement(run, f"{{{W}}}t").text = part
         self.template.parent.mkdir(exist_ok=True)
         with ZipFile(self.template, "w", compression=ZIP_DEFLATED) as package:
             package.writestr(
@@ -93,8 +98,7 @@ class InvoiceTests(WorkspaceTests):
         return result
 
     def use_general_template(self):
-        source = Path(__file__).resolve().parents[1] / "Templates" / "GeneralTemplate.docx"
-        shutil.copyfile(source, self.template)
+        self.write_template(general=True)
         self.clients = [{
             "JobCode": "General", "RemoteRate": 85, "OnSiteRate": 90,
             "MileageAllowance": 0.70, "Template": "Templates\\test.docx",
@@ -206,6 +210,7 @@ class InvoiceTests(WorkspaceTests):
         self.assertEqual(code, 1)
         self.assertEqual(result["status"], "partial")
         self.assertEqual(result["invoice_count"], 1)
+        self.assertEqual(result["invoice_total"], "187.50")
         self.assertEqual(result["invoice_errors"][0]["code"], "client_not_found")
         self.assertEqual(result["pending_job_count"], 1)
         self.assertEqual(sum(record["processed"] for record in self.saved()["events"]), 1)
@@ -230,6 +235,7 @@ class InvoiceTests(WorkspaceTests):
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["invoice_count"], 1)
         self.assertEqual(result["pending_jobs"], [])
+        self.assertEqual(result["invoice_total"], "208.75")
         path = self.root / "Invoices" / "TEST-1_TEST-JOB-1_12012026.docx"
         self.assertEqual(self.values(path), {
             "Date": "12/01/2026", "JobId": "TEST-JOB-1", "Client": "Synthetic Client & Company",
@@ -360,6 +366,7 @@ class InvoiceTests(WorkspaceTests):
         modified = path.stat().st_mtime_ns
         result = self.invoice()
         self.assertEqual(result["invoices"][0]["status"], "recovered")
+        self.assertEqual(result["invoice_total"], "187.50")
         self.assertTrue(self.saved()["events"][0]["processed"])
         self.assertEqual(path.stat().st_mtime_ns, modified)
 

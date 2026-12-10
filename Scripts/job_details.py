@@ -16,7 +16,10 @@ LABELS = {
     "description": "job_description",
     "customername": "customer_name",
     "customeraddress": "customer_address",
+    "requestid": "request_id",
+    "onsitehours": "onsite_hours",
 }
+CUSTOMER_CODES = {"General"}
 
 
 class DescriptionText(HTMLParser):
@@ -45,13 +48,20 @@ class DescriptionText(HTMLParser):
 def job_validation_errors(details: dict[str, Any]) -> list[str]:
     errors = []
     required_strings = [
-        ("job_id", "JobId"), ("job_code", "JobCode"), ("job_description", "Description"),
+        ("job_code", "JobCode"), ("job_description", "Description"),
         ("location", "Location"),
     ]
-    if details.get("job_code") == "General":
+    code = details.get("job_code")
+    if code == "MCDHH":
+        required_strings.append(("request_id", "RequestId"))
+    if isinstance(code, str) and code in CUSTOMER_CODES:
         required_strings.append(("customer_name", "CustomerName"))
         if not isinstance(details.get("customer_address"), str):
-            errors.append("CustomerAddress is required for General jobs; its value may be blank.")
+            errors.append(f"CustomerAddress is required for {code} jobs; its value may be blank.")
+    if details.get("job_id") is not None and (
+        not isinstance(details["job_id"], str) or not details["job_id"].strip()
+    ):
+        errors.append("JobId, when supplied, must be a nonempty string.")
     for key, label in required_strings:
         value = details.get(key)
         if not isinstance(value, str) or not value.strip():
@@ -62,6 +72,8 @@ def job_validation_errors(details: dict[str, Any]) -> list[str]:
     numeric_fields = [("hours", "Hours", "")]
     if job_type == "onsite":
         numeric_fields.append(("mileage", "Mileage", " for onsite jobs"))
+    if "onsite_hours" in details:
+        numeric_fields.append(("onsite_hours", "OnSiteHours", " when supplied"))
     for key, label, context in numeric_fields:
         value = details.get(key)
         if value is None:
@@ -72,6 +84,18 @@ def job_validation_errors(details: dict[str, Any]) -> list[str]:
             or (isinstance(value, float) and not math.isfinite(value))
         ):
             errors.append(f"{label} must be a finite, nonnegative number{context}.")
+    onsite_hours = details.get("onsite_hours")
+    hours = details.get("hours")
+    if (
+        type(onsite_hours) in (int, float)
+        and (not isinstance(onsite_hours, float) or math.isfinite(onsite_hours))
+        and type(hours) in (int, float)
+        and (not isinstance(hours, float) or math.isfinite(hours))
+    ):
+        if onsite_hours > hours:
+            errors.append("OnSiteHours cannot exceed Hours.")
+        if job_type == "remote" and onsite_hours != 0:
+            errors.append("Remote jobs cannot have nonzero OnSiteHours; use JobType: onsite for mixed work.")
     return errors
 
 
@@ -112,7 +136,14 @@ def parse_job_details(description: Any) -> dict[str, Any]:
         "customer_name": values.get("customer_name", "").strip() or None,
         "customer_address": values["customer_address"].strip() if "customer_address" in values else None,
     }
-    numeric_fields = ("hours", "mileage") if details["job_type"] == "onsite" else ("hours",)
+    if "job_id" in values and not values["job_id"]:
+        errors.append("JobId, when supplied, must be a nonempty string.")
+    if "request_id" in values or details["job_code"] == "MCDHH":
+        details["request_id"] = values.get("request_id", "").strip() or None
+    numeric_fields = ["hours", "mileage"] if details["job_type"] == "onsite" else ["hours"]
+    if "onsite_hours" in values:
+        details["onsite_hours"] = None
+        numeric_fields.append("onsite_hours")
     for key in numeric_fields:
         if values.get(key):
             try:

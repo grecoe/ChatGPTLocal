@@ -1,25 +1,64 @@
 [
     {
         "JobCode": "BU",
-        "JobName": "Boston University",
-        "RemoteRate": 75.00,
-        "OnSiteRate": 80.00,
-        "MileageAllowance": 0.70,
-        "Template": "Templates\\BUTemplate.docx"
+        "JobName": "Office of Disability Services, Boston University",
+        "CustomerAddress": "",
+        "CustomerFromEvent": false,
+        "InvoiceMode": "period",
+        "RemoteRate": 86.00,
+        "OnSiteRate": 91.00,
+        "MileageAllowance": null,
+        "TravelEnabled": false,
+        "Template": "Templates\\BUTemplateNew.docx"
     },
     {
         "JobCode": "MCDHH",
-        "JobName": "Mass Commission DHH",
-        "RemoteRate": 85.00,
-        "OnSiteRate": 90.00,
+        "JobName": "MCDHH Accounts Payable",
+        "CustomerAddress": "Boston, MA",
+        "CustomerFromEvent": false,
+        "InvoiceMode": "period",
+        "RemoteRate": 79.00,
+        "OnSiteRate": 84.00,
         "MileageAllowance": 0.70,
-        "Template": "Templates\\MCTemplate.docx"
+        "TravelEnabled": true,
+        "TravelMilesPerHour": 50,
+        "TravelHourlyRate": 39.50,
+        "Template": "Templates\\MCDHHTemplateNew.docx"
+    },
+    {
+        "JobCode": "DPC",
+        "JobName": "Disability Policy Consortium",
+        "CustomerAddress": "Boston, MA",
+        "CustomerFromEvent": false,
+        "InvoiceMode": "period",
+        "RemoteRate": 79.00,
+        "OnSiteRate": 84.00,
+        "MileageAllowance": 0.70,
+        "TravelEnabled": true,
+        "TravelMilesPerHour": 50,
+        "TravelHourlyRate": 39.50,
+        "Template": "Templates\\DPCTemplateNew.docx"
+    },
+    {
+        "JobCode": "Harvard",
+        "JobName": "Harvard University",
+        "CustomerAddress": "University Disability Resources\nRichard A. and Susan F. Smith Campus Center, Suite 662",
+        "CustomerFromEvent": false,
+        "InvoiceMode": "period",
+        "RemoteRate": 115.00,
+        "OnSiteRate": 120.00,
+        "MileageAllowance": null,
+        "TravelEnabled": false,
+        "Template": "Templates\\HarvardTemplateNew.docx"
     },
     {
         "JobCode": "General",
-        "RemoteRate": 85.00,
-        "OnSiteRate": 90.00,
+        "CustomerFromEvent": true,
+        "InvoiceMode": "period",
+        "RemoteRate": 79.00,
+        "OnSiteRate": 84.00,
         "MileageAllowance": 0.70,
-        "Template": "Templates\\GeneralTemplate.docx"
+        "TravelEnabled": false,
+        "Template": "Templates\\GeneralTemplateNew.docx"
     }
 ]
